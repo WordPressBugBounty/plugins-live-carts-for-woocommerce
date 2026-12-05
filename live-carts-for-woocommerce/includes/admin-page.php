@@ -174,9 +174,15 @@ class AdminPage extends BerryPressPage {
 				);
 				$this->table->display(); ?>
             </form>
+            <?php
+			if ( ! $isListView ) {
+				// Outside the list's <form>: the modal has a form of its own.
+				RecoveryEmails::instance()->renderModal();
+			}
+			?>
             <?php if ( ! $isListView ) : ?>
             <p class="instructions"><?php
-				$archiveDays = (float) apply_filters( 'phplugins_live_carts_archive_time', LiveCarts::CART_ARCHIVE_DAYS * 86400 ) / 86400;
+				$archiveDays = (float) LiveCarts::getCartAchiveTime() / 86400;
 				printf(
 					// translators: %s is the number of days (may be a decimal)
 					esc_html__( 'Carts are removed from this page approximately %s days after they were last seen. Some cart data is retained in the database after this time.', 'live-carts-for-woocommerce' ),
@@ -222,7 +228,7 @@ class AdminPage extends BerryPressPage {
                 <a href="#" class="nav-tab" data-tab="tracking"><?php esc_html_e( 'Tracking', 'live-carts-for-woocommerce' ); ?></a>
                 <a href="#" class="nav-tab" data-tab="lifecycle"><?php esc_html_e( 'Lifecycle', 'live-carts-for-woocommerce' ); ?></a>
                 <a href="#" class="nav-tab" data-tab="display"><?php esc_html_e( 'Display', 'live-carts-for-woocommerce' ); ?></a>
-                <a href="#" class="nav-tab" data-tab="email"><?php esc_html_e( 'Email', 'live-carts-for-woocommerce' ); ?></a>
+                <a href="#" class="nav-tab" data-tab="email"><?php esc_html_e( 'Recovery Emails', 'live-carts-for-woocommerce' ); ?></a>
                 <a href="#" class="nav-tab" data-tab="integrations"><?php esc_html_e( 'Integrations', 'live-carts-for-woocommerce' ); ?></a>
                 <a href="#" class="nav-tab" data-tab="api"><?php esc_html_e( 'API', 'live-carts-for-woocommerce' ); ?></a>
             </nav>
@@ -289,6 +295,19 @@ class AdminPage extends BerryPressPage {
                                 </td>
                             </tr>
                             <tr>
+                                <th scope="row"><?php esc_html_e( 'Cart creation', 'live-carts-for-woocommerce' ); ?></th>
+                                <td>
+                                    <div class="berrypress-field">
+                                        <input type="checkbox" name="phplugins_carts_ajax_create" id="phplugins_carts_ajax_create"
+                                               value="1"<?php checked( ! get_option( 'phplugins_carts_no_ajax_create' ) ); ?>>
+                                        <label for="phplugins_carts_ajax_create">
+                                            <?php esc_html_e( 'Create Live Carts via ajax', 'live-carts-for-woocommerce' ); ?>
+                                            <span class="berrypress-doc-note" data-bp-tooltip="<?php esc_attr_e( 'A cart is created by a small background request that runs once the page has loaded in the visitor\'s browser, instead of while the page loads. This avoids creating carts for bots that only follow add-to-cart links. Actual customer carts without a page view after the first product is added to the cart may also not be recorded.', 'live-carts-for-woocommerce' ); ?>" tabindex="0"><i class="berrypress-icon-info"></i></span>
+                                        </label>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
                                 <th scope="row"><?php esc_html_e( 'Cart details', 'live-carts-for-woocommerce' ); ?></th>
                                 <td>
                                     <div class="berrypress-field">
@@ -349,7 +368,7 @@ class AdminPage extends BerryPressPage {
                                     <div class="berrypress-field phplugins-lc-pro-field berrypress-align-items-center">
                                         <label><?php esc_html_e( 'Inactive cart is archived after', 'live-carts-for-woocommerce' ); ?></label>
                                         <div>
-                                            <input type="number" value="<?php echo( (float) apply_filters('phplugins_live_carts_archive_time', LiveCarts::CART_ARCHIVE_DAYS * 86400) / 86400 ); ?>" disabled>
+                                            <input type="number" value="<?php echo( (float) LiveCarts::getCartAchiveTime() / 86400 ); ?>" disabled>
                                             <span><?php esc_html_e( 'days', 'live-carts-for-woocommerce' ); ?></span>
                                             <span class="phplugins-lc-pro-badge"><?php esc_html_e( 'Pro', 'live-carts-for-woocommerce' ); ?></span>
                                         </div>
@@ -465,13 +484,13 @@ class AdminPage extends BerryPressPage {
 
                 </div><!-- /display -->
 
-                <!-- Email tab -->
+                <!-- Recovery Emails tab (key: email) -->
                 <div class="phplugins-lc-settings-tab" data-tab-panel="email">
 
                     <table class="form-table berrypress-mb-3" role="presentation">
                         <tbody>
                             <tr>
-                                <th scope="row"><?php esc_html_e( 'Recovery email sender', 'live-carts-for-woocommerce' ); ?></th>
+                                <th scope="row"><?php esc_html_e( 'Sender', 'live-carts-for-woocommerce' ); ?></th>
                                 <td>
 									<?php
 									$senderName  = get_option( 'phplugins_carts_recovery_sender_name', '' );
@@ -498,6 +517,28 @@ class AdminPage extends BerryPressPage {
                                     <p class="description berrypress-mt-1">
 										<?php esc_html_e( 'Leave empty to use the site name and admin email.', 'live-carts-for-woocommerce' ); ?>
                                     </p>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><?php esc_html_e( 'Frequency', 'live-carts-for-woocommerce' ); ?></th>
+                                <td>
+                                    <div class="berrypress-field berrypress-align-items-center">
+										<?php
+										$cooldownInput = '<input type="number" min="0" step="1"'
+											. ' name="phplugins_carts_recovery_cooldown_hours" id="phplugins_carts_recovery_cooldown_hours"'
+											. ' value="' . ( (int) RecoveryEmails::getContactCooldownHours() ) . '" class="small-text">';
+										?>
+                                        <label for="phplugins_carts_recovery_cooldown_hours">
+											<?php
+											printf(
+												/* translators: %s: number input for the number of hours */
+												esc_html__( 'Don\'t email the same address again within %s hours', 'live-carts-for-woocommerce' ),
+												$cooldownInput // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above
+											);
+											?>
+                                            <span class="berrypress-doc-note" data-bp-tooltip="<?php esc_attr_e( 'An automatic recovery email is skipped if the address already got the same email, or placed an order in a converted status (matched by billing email), within this time. Emails you send manually always go out. Recommended: 24 hours.', 'live-carts-for-woocommerce' ); ?>" tabindex="0"><i class="berrypress-icon-info"></i></span>
+                                        </label>
+                                    </div>
                                 </td>
                             </tr>
                         </tbody>
@@ -1203,15 +1244,43 @@ LiveCarts::outputCouponCodeLinks($this->cartData->coupon);
                                                     echo '<i class="berrypress-icon-email" aria-hidden="true"></i>';
                                                     $recoveryEmailTitle = isset( $diff[1] ) ? (string) $diff[1] : '';
                                                     $recoveryEmailId    = isset( $diff[2] ) ? (int) $diff[2] : 0;
-                                                    if ( $recoveryEmailTitle === '' ) {
-														esc_html_e( 'Recovery email triggered', 'live-carts-for-woocommerce' );
-													} else {
-														printf(
-															// translators: %s is email title, possibly linked
-															esc_html__( 'Recovery email triggered: %s', 'live-carts-for-woocommerce' ),
-															$recoveryEmailId
-																? '<a href="' . esc_url( admin_url( 'admin.php?page=live-carts-for-woocommerce&recovery_emails=1&email_id=' . $recoveryEmailId ) ) . '">' . esc_html( $recoveryEmailTitle ) . '</a>'
-																: esc_html( $recoveryEmailTitle )
+                                                    $recoveryManual     = ! empty( $diff[3] );
+                                                    $recoverySentBy     = isset( $diff[4] ) ? (string) $diff[4] : '';
+                                                    $recoverySentTo     = empty( $diff[5] ) ? __('(unknown recipient)', 'live-carts-for-woocommerce') : (string) $diff[5];
+                                                    $recoveryEmailLabel = $recoveryEmailTitle !== ''
+                                                        ? ( $recoveryEmailId
+                                                            ? '<a href="' . esc_url( admin_url( 'admin.php?page=live-carts-for-woocommerce&recovery_emails=1&email_id=' . ((int) $recoveryEmailId) ) ) . '">' . esc_html( $recoveryEmailTitle ) . '</a>'
+                                                            : esc_html( $recoveryEmailTitle ) )
+                                                        : '';
+                                                    if ( ! $recoveryManual ) {
+                                                        if ( $recoveryEmailLabel === '' ) {
+                                                            // translators: $s is the recipient email address
+                                                            printf( esc_html__( 'Recovery email sent to %s', 'live-carts-for-woocommerce' ), esc_html($recoverySentTo) );
+                                                        } else {
+                                                            // translators: %1$s is the recipient email address; %2$s is email title, possibly linked
+                                                            printf( esc_html__( 'Recovery email sent to %1$s: %2$s', 'live-carts-for-woocommerce' ),
+																esc_html($recoverySentTo),
+																$recoveryEmailLabel // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML string with escaping above
+															);
+                                                        }
+                                                    } elseif ( $recoverySentBy !== '' && $recoveryEmailLabel !== '' ) {
+                                                        // translators: 1: the recipient email address; 2: name of the admin who sent it, 3: email title, possibly linked
+                                                        printf( esc_html__( 'Recovery email manually sent to %1$s by %2$s: %3$s', 'live-carts-for-woocommerce' ),
+															esc_html($recoverySentTo),
+															esc_html( $recoverySentBy ),
+															$recoveryEmailLabel // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML string with escaping above
+														);
+                                                    } elseif ( $recoverySentBy !== '' ) {
+                                                        // translators: %1$s is the recipient email address; %2$s is the name of the admin who sent it
+                                                        printf( esc_html__( 'Recovery email manually sent to %1$s by %2$s', 'live-carts-for-woocommerce' ), esc_html($recoverySentTo), esc_html( $recoverySentBy ) );
+                                                    } elseif ( $recoveryEmailLabel === '' ) {
+                                                        // translators: %s is the recipient email address
+                                                        printf( esc_html__( 'Recovery email manually sent to %s', 'live-carts-for-woocommerce' ), esc_html($recoverySentTo) );
+                                                    } else {
+                                                        // translators: %1$s is the recipient email address; %2$s is email title, possibly linked
+                                                        printf( esc_html__( 'Recovery email manually sent to %1$s: %2$s', 'live-carts-for-woocommerce' ),
+															esc_html($recoverySentTo),
+															$recoveryEmailLabel // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML string with escaping above
 														);
                                                     }
                                                     break;
@@ -1279,6 +1348,7 @@ LiveCarts::outputCouponCodeLinks($this->cartData->coupon);
 				$this->renderRestoreCartControl();
 				$this->renderPermanentDeleteCartControl();
 			} else {
+				RecoveryEmails::instance()->renderHeaderButton( $this->cartData );
 				$this->renderTrashCartControl();
 			}
 			?>
@@ -1353,12 +1423,34 @@ LiveCarts::outputCouponCodeLinks($this->cartData->coupon);
 				);
 			$this->renderActionNotice( $message );
 		}
+
+		// Notices registered by extensions (e.g. Pro): ?phplugins_lc_notice=<code> picks one from the filter's map.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only notice from redirect
+		$notice = isset( $_GET['phplugins_lc_notice'] ) ? sanitize_key( wp_unslash( $_GET['phplugins_lc_notice'] ) ) : '';
+		if ( '' !== $notice ) {
+			/**
+			 * Filters the notices an extension can show after a redirect.
+			 *
+			 * @param array $notice The notice for the requested code: [ 'type' => 'success'|'error', 'message' => string ], or [] when none.
+			 */
+			$notice = apply_filters( 'phplugins_live_carts_action_notice_'.$notice, [] );
+			if ( isset( $notice['message'] ) ) {
+				$this->renderActionNotice( (string) $notice['message'], $notice['type'] ?? 'success' );
+			}
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only notice from redirect
+		$recovery = isset( $_GET['phplugins_lc_recovery'] ) ? sanitize_key( wp_unslash( $_GET['phplugins_lc_recovery'] ) ) : '';
+		if ( '' !== $recovery ) {
+			$this->renderActionNotice( RecoveryEmails::getResultMessage( $recovery ), in_array( $recovery, [ 'sent', 'test_sent' ], true ) ? 'success' : 'error' );
+		}
 	}
 
-	private function renderActionNotice( $message ) {
+	private function renderActionNotice( $message, $type = 'success' ) {
+		$isError = 'error' === $type;
 		?>
-		<div class="berrypress-notice berrypress-notice-success">
-			<span class="berrypress-notice-icon"><i class="berrypress-icon-check"></i></span>
+		<div class="berrypress-notice berrypress-notice-<?php echo $isError ? 'error' : 'success'; ?>">
+			<span class="berrypress-notice-icon"><i class="berrypress-icon-<?php echo $isError ? 'warning' : 'check'; ?>"></i></span>
 			<div><p><?php echo esc_html( $message ); ?></p></div>
 		</div>
 		<?php

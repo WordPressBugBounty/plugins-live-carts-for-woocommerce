@@ -158,13 +158,13 @@ abstract class RestControllerBase extends \WP_REST_Controller {
 		$page    = max( 1, (int) $request->get_param( 'page' ) ?: 1 );
 		$offset  = ( $page - 1 ) * $perPage;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $where built from static fragments + placeholders above
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $where built from static fragments + placeholders above
 		$total = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . $wpdb->prefix . 'phplugins_carts ' . $where, $params ) );
 
 		$rowsSql = 'SELECT * FROM ' . $wpdb->prefix . 'phplugins_carts ' . $where . ' ORDER BY last_seen DESC, cart_id DESC LIMIT %d OFFSET %d';
 		$rowsParams = array_merge( $params, [ $perPage, $offset ] );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- $rowsSql built from static fragments + placeholders above
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $rowsSql built from static fragments + placeholders above
 		$rows = $wpdb->get_results( $wpdb->prepare( $rowsSql, $rowsParams ) );
 
 		return [ $rows, $total, $perPage, $page ];

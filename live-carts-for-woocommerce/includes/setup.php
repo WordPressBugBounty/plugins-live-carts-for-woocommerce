@@ -44,12 +44,15 @@ class Setup {
 			)',
 			'phplugins_recovery_emails_sent' => 'CREATE TABLE IF NOT EXISTS '.$wpdb->prefix.'phplugins_recovery_emails_sent (
 				sent_id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-				cart_id bigint(20) unsigned NOT NULL,
+				cart_id bigint(20) NOT NULL,
 				email_id bigint(20) unsigned NOT NULL,
 				sent_at datetime NOT NULL,
+				user_id bigint(20) unsigned DEFAULT NULL,
+				recipient varchar(254) DEFAULT NULL,
 				PRIMARY KEY  (sent_id),
 				KEY email_id (email_id),
-				UNIQUE KEY cart_email (cart_id, email_id)
+			    FOREIGN KEY (cart_id) REFERENCES '.$wpdb->prefix.'phplugins_carts (cart_id) ON DELETE CASCADE,
+				KEY recipient (recipient(191))
 			) '.$charset_collate
 		];
 		
@@ -260,6 +263,28 @@ class Setup {
 						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange -- version based database schema changes on custom table
 						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_carts ADD email varchar(254) DEFAULT NULL AFTER ip_address');
 					}
+				}
+			],
+			'2.1.2' => [
+				function() {
+					global $wpdb;
+					// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- version based database schema changes on custom table
+					if (!$wpdb->get_var('SHOW COLUMNS FROM '.$wpdb->prefix.'phplugins_recovery_emails_sent LIKE "user_id"')) {
+						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_recovery_emails_sent ADD COLUMN user_id bigint(20) unsigned DEFAULT NULL');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_recovery_emails_sent DROP INDEX cart_email');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_recovery_emails_sent MODIFY COLUMN cart_id bigint(20) NOT NULL');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+						// Rows of carts deleted before 2.1.2 (nothing removed them then) would make the foreign key fail.
+						$wpdb->query('DELETE s FROM '.$wpdb->prefix.'phplugins_recovery_emails_sent s LEFT JOIN '.$wpdb->prefix.'phplugins_carts c ON c.cart_id = s.cart_id WHERE c.cart_id IS NULL');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_recovery_emails_sent ADD FOREIGN KEY (cart_id) REFERENCES '.$wpdb->prefix.'phplugins_carts (cart_id) ON DELETE CASCADE');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+						$wpdb->query('ALTER TABLE '.$wpdb->prefix.'phplugins_recovery_emails_sent ADD COLUMN recipient varchar(254) DEFAULT NULL, ADD INDEX recipient (recipient(191))');
+						if (!empty($wpdb->last_error)) { self::$dbErrors[] = $wpdb->last_error; }
+					}
+					// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 				}
 			]
 		];

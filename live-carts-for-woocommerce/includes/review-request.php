@@ -47,6 +47,7 @@ class ReviewRequest {
 		if (array_diff($requiredConfigKeys, array_keys($config)) || !$config['screen_capability']) {
 			throw new \Exception();
 		}
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- prefixed with the plugin's own ID
 		$this->config = apply_filters($config['plugin_id'].'_review_request_config', $config);
 		
 		$this->maybe_record_install_time();

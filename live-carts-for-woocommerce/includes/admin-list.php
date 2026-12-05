@@ -7,6 +7,15 @@ class CartsListTable extends \WP_List_Table {
 
 	private $statuses, $viewType;
 
+	/** @var array<int,array<int,string>> Recovery emails sent for the carts on the current page: [ cart_id => [ email_id => sent_at ] ]. */
+	private $sentMap = [];
+
+	/** @var array<int,array<int,int>> How many times each of those emails was sent: [ cart_id => [ email_id => sends ] ]. */
+	private $sentCounts = [];
+
+	/** @var \WP_Post[] Published recovery emails. */
+	private $recoveryEmails = [];
+
 	public function __construct() {
 		$this->viewType = ShopperLists::getAdminViewType();
 		parent::__construct([
@@ -36,7 +45,8 @@ class CartsListTable extends \WP_List_Table {
 	public function get_views() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- non-persistent filtering
 		$status  = empty( $_REQUEST['status'] ) ? 'all' : sanitize_key( wp_unslash( $_REQUEST['status'] ) );
-		$baseUrl = remove_query_arg( [ 'status', 'paged', 'trashed', 'untrashed', 'deleted' ] );
+		// wp_removable_query_args() covers trashed/untrashed/deleted and the one-off result notice of the send modal.
+		$baseUrl = remove_query_arg( array_merge( [ 'status', 'paged' ], wp_removable_query_args() ) );
 		$counts  = $this->getStatusCounts();
 
 		$countSpan = static function ( $key ) use ( $counts ) {
@@ -155,10 +165,15 @@ class CartsListTable extends \WP_List_Table {
 		$columns['last_seen'] = esc_html__( 'Last Seen', 'live-carts-for-woocommerce' );
 
 		if ( ! $this->isListView() ) {
+			$columns['recovery_email'] = esc_html__( 'Recovery Email', 'live-carts-for-woocommerce' );
 			$columns['coupon'] = esc_html__( 'Coupon(s)', 'live-carts-for-woocommerce' );
 		}
 
 		$columns['value'] = $valueLabel;
+
+		if ( ! $this->isListView() ) {
+			$columns['actions'] = esc_html__( 'Actions', 'live-carts-for-woocommerce' );
+		}
 		return $columns;
 	}
 	
@@ -293,7 +308,7 @@ class CartsListTable extends \WP_List_Table {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $filterSql is built with placeholders, prepared on same line
 		$count = $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.$wpdb->prefix.'phplugins_carts WHERE archived=%d'.$filterSql, $params));
 		
-		$sql = 'SELECT cart_id, status, trashed, type, user_id, created, last_seen, coupon, last_url, value, ip_address, email
+		$sql = 'SELECT cart_id, status, trashed, type, user_id, created, last_seen, coupon, last_url, value, ip_address, email, recovery_key
 				FROM '.$wpdb->prefix.'phplugins_carts
 				WHERE archived=%d'
 				.$filterSql.'
@@ -308,6 +323,15 @@ class CartsListTable extends \WP_List_Table {
 		
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql contains dynamic $filterSql with placeholders, prepared above
 		$this->items = $wpdb->get_results($query, ARRAY_A);
+
+		if ( ! $this->isListView() && $this->items ) {
+			// One query for the whole page, not one per row.
+			$this->sentMap        = RecoveryEmails::getSentMap( array_column( $this->items, 'cart_id' ) );
+			$this->sentCounts     = RecoveryEmails::getSentCounts( array_column( $this->items, 'cart_id' ) );
+			$this->recoveryEmails = array_column(RecoveryEmails::getPublishedEmails(), null, 'ID');
+			// Prime the user cache once (recipient lookups and the User column), instead of one query per row.
+			cache_users( array_values( array_unique( array_filter( array_map( 'intval', array_column( $this->items, 'user_id' ) ) ) ) ) );
+		}
 		
 		
 		$this->set_pagination_args([
@@ -345,16 +369,151 @@ class CartsListTable extends \WP_List_Table {
 	}
 
 	protected function column_last_seen($row) {
-		return $row['last_url']
-					? sprintf(
-						// translators: first %s is a timestamp, second %s is a URL
-						esc_html__('%1$s at %2$s', 'live-carts-for-woocommerce'),
-						esc_html(LiveCarts::instance()->formatGmtDatetime($row['last_seen'])),
-						'<a href="'.esc_url($row['last_url']).'" target="_blank">'.esc_url($row['last_url']).'</a>'
-					)
-					: esc_html(LiveCarts::instance()->formatGmtDatetime($row['last_seen']));
+		$date = '<span class="phplugins-lc-last-seen-date">' . esc_html( LiveCarts::instance()->formatGmtDatetime( $row['last_seen'] ) ) . '</span>';
+
+		if ( empty( $row['last_url'] ) ) {
+			return $date;
+		}
+
+		// The URL gets its own line, cut off with an ellipsis (full URL in the tooltip and the link) so one long
+		// URL doesn't make every row several lines tall.
+		$urlEscaped = esc_url( $row['last_url'] );
+		return $date . '<a class="phplugins-lc-last-seen-url" href="' . $urlEscaped . '" target="_blank" rel="noopener" title="' . $urlEscaped . '">' . $urlEscaped . '</a>';
 	}
-	
+
+	/**
+	 * When recovery emails went out for this cart (the send action itself lives in the Actions column).
+	 */
+	protected function column_recovery_email( $row ) {
+		$cartId = (int) $row['cart_id'];
+		$sent   = isset( $this->sentMap[ $cartId ] ) ? $this->sentMap[ $cartId ] : [];
+		$counts = isset( $this->sentCounts[ $cartId ] ) ? $this->sentCounts[ $cartId ] : [];
+
+		// Only emails that are still published, so the date, the count and the tooltip all describe the same set.
+		$lines = [];
+		$maxDate = null;
+		$sends = 0;
+		$otherSends = 0;
+		foreach ( $counts as $emailId => $times ) {
+			$sends += $times;
+			if (isset($sent[ $emailId ]) && ($maxDate === null || $maxDate < $sent[ $emailId ])) {
+				$maxDate = $sent[ $emailId ];
+			}
+			if ( isset( $this->recoveryEmails[ $emailId ] ) ) {
+				$line                = $this->recoveryEmails[ $emailId ]->post_title . ': ' . LiveCarts::instance()->formatGmtDatetime( $sent[ $emailId ] );
+				if ( $times > 1 ) {
+					/* translators: %d: how many times this recovery email was sent to the cart (2 or more) */
+					$line .= ' (' . sprintf( __( 'sent %d times', 'live-carts-for-woocommerce' ), $times ) . ')';
+				}
+				$lines[] = $line;
+			} else {
+				$otherSends += $times;
+			}
+		}
+
+		if ( ! $maxDate ) {
+			return '—';
+		}
+		
+		if ($otherSends) {
+			/* translators: %d: how many times other emails were sent to the cart */
+			$lines[] = sprintf( _n( '%d other email sent', '%d other emails sent', $otherSends, 'live-carts-for-woocommerce' ), $otherSends );
+		}
+
+		// Date of the latest send (GMT mysql datetimes sort as strings), and how many emails went out in total,
+		// automatic and manual ("Send again" counts too).
+		$text = LiveCarts::instance()->formatGmtDatetime($maxDate);
+		if ( $sends > 1 ) {
+			$text .= ' (' . $sends . ')';
+		}
+		return '<span class="phplugins-lc-recovery-sent" title="' . esc_attr( implode( "\n", $lines ) ) . '">' . esc_html( $text ) . '</span>';
+	}
+
+	/**
+	 * Actions column: a "⋯" dropdown (the framework .berrypress-dropdown, handled by admin.js).
+	 *
+	 * Items are menuitem elements (links or buttons) keyed by action; `phplugins_live_carts_list_row_actions`
+	 * lets other code (e.g. Pro) add its own.
+	 */
+	protected function column_actions( $row ) {
+		$cartId  = (int) $row['cart_id'];
+		$urlArgs = AdminPage::getListContextQueryArgsForView( $this->viewType );
+		$urlArgs['cart_id'] = $cartId;
+
+		$items = [
+			'view' => '<a role="menuitem" class="berrypress-dropdown-item" href="' . esc_url( AdminPage::getUrl( $urlArgs ) ) . '">' . esc_html__( 'View cart', 'live-carts-for-woocommerce' ) . '</a>',
+		];
+
+		// Always listed, so admins can see the option exists; greyed out (with the reason as a tooltip) when it can't be used.
+		$unavailable = $this->recoveryEmails ? RecoveryEmails::getSendBlockReason( (object) $row ) : 'no_recovery_emails';
+		if ( '' === $unavailable ) {
+			$sent = isset( $this->sentMap[ $cartId ] ) ? $this->sentMap[ $cartId ] : [];
+			$items['send_recovery_email'] = '<button type="button" role="menuitem" class="berrypress-dropdown-item phplugins-lc-send-recovery" aria-haspopup="dialog"'
+				// Attributes are escaped in getModalTriggerAttributes().
+				. RecoveryEmails::getModalTriggerAttributes( (object) $row, $sent )
+				. '>' . esc_html__( 'Send recovery email', 'live-carts-for-woocommerce' ) . '</button>';
+		} else {
+			$items['send_recovery_email'] = '<button type="button" role="menuitem" class="berrypress-dropdown-item phplugins-lc-send-recovery" aria-disabled="true"'
+				. ' data-bp-tooltip="' . esc_attr( RecoveryEmails::getUnavailableMessage( $unavailable ) ) . '">'
+				. esc_html__( 'Send recovery email', 'live-carts-for-woocommerce' ) . '</button>';
+		}
+
+		/**
+		 * Filters the items of a cart's row actions menu.
+		 *
+		 * @param string[] $items Menu item HTML (an <a> or <button> with role="menuitem" and class "berrypress-dropdown-item"), keyed by action.
+		 * @param array    $row   The cart row (cart_id, status, trashed, user_id, email, value, ...).
+		 */
+		$items = apply_filters( 'phplugins_live_carts_list_row_actions', $items, $row, $this->viewType );
+		$menu = $this->orderRowActions( $items );
+
+		ob_start();
+		?>
+		<div class="berrypress-dropdown">
+			<button type="button" class="berrypress-btn berrypress-btn-icon berrypress-dropdown-trigger" aria-haspopup="true" aria-expanded="false" aria-label="<?php echo esc_attr__( 'Actions', 'live-carts-for-woocommerce' ); ?>">
+				<span class="phplugins-lc-kebab-icon" aria-hidden="true"></span>
+			</button>
+			<div class="berrypress-dropdown-menu berrypress-hidden" role="menu" aria-label="<?php echo esc_attr__( 'Actions', 'live-carts-for-woocommerce' ); ?>">
+				<?php echo $menu; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each item is built from escaped parts; filters are responsible for their own items ?>
+			</div>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Joins the menu items: the usual ones in a fixed order, anything added by extensions in between, and the
+	 * Trash group last, after a separator.
+	 *
+	 * @param string[] $items Item HTML keyed by action.
+	 * @return string
+	 */
+	private function orderRowActions( array $items ) {
+		$first   = [ 'view', 'send_recovery_email', 'copy_recovery_link', 'customer_orders', 'email_customer' ];
+		$trash   = [ 'restore', 'trash', 'delete' ];
+		$ordered = [];
+
+		foreach ( $first as $key ) {
+			if ( isset( $items[ $key ] ) ) {
+				$ordered[ $key ] = $items[ $key ];
+			}
+		}
+		foreach ( $items as $key => $item ) {
+			if ( ! isset( $ordered[ $key ] ) && ! in_array( $key, $trash, true ) ) {
+				$ordered[ $key ] = $item;
+			}
+		}
+
+		$last = [];
+		foreach ( $trash as $key ) {
+			if ( isset( $items[ $key ] ) ) {
+				$last[ $key ] = $items[ $key ];
+			}
+		}
+
+		return implode( '', $ordered ) . ( $last ? '<div role="separator" class="berrypress-dropdown-separator"></div>' . implode( '', $last ) : '' );
+	}
+
 	protected function column_coupon($row) {
 LiveCarts::outputCouponCodeLinks($row['coupon']);
 	}
@@ -388,6 +547,49 @@ LiveCarts::outputCouponCodeLinks($row['coupon']);
 
 	protected function column_value($row) {
 		return wc_price((float) $row['value']);
+	}
+
+	/**
+	 * Same as WP_List_Table::display(), but the table sits in a horizontally scrollable wrapper (the list has many
+	 * columns; on a small laptop it scrolls instead of squeezing every column), while the bulk actions and
+	 * pagination above and below it stay put.
+	 */
+	public function display() {
+		$singular = $this->_args['singular'];
+
+		$this->display_tablenav( 'top' );
+
+		$this->screen->render_screen_reader_content( 'heading_list' );
+		?>
+<div class="phplugins-lc-table-scroll">
+<table class="wp-list-table <?php echo esc_attr( implode( ' ', $this->get_table_classes() ) ); ?>">
+		<?php $this->print_table_description(); ?>
+	<thead>
+	<tr>
+		<?php $this->print_column_headers(); ?>
+	</tr>
+	</thead>
+
+	<tbody id="the-list"
+		<?php
+		if ( $singular ) {
+			echo ' data-wp-lists="' . esc_attr( 'list:' . $singular ) . '"';
+		}
+		?>
+		>
+		<?php $this->display_rows_or_placeholder(); ?>
+	</tbody>
+
+	<tfoot>
+	<tr>
+		<?php $this->print_column_headers( false ); ?>
+	</tr>
+	</tfoot>
+
+</table>
+</div>
+		<?php
+		$this->display_tablenav( 'bottom' );
 	}
 
 	public function get_table_classes() {

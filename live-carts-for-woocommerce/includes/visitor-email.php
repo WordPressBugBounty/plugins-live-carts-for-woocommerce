@@ -41,7 +41,8 @@ class CartEmail {
 
 		// Keep an existing cart's email in sync with login / account email changes.
 		add_action( 'wp_login', [ $this, 'onUserLogin' ], 10, 2 );
-		add_action( 'profile_update', [ $this, 'onProfileUpdate' ], 10, 2 );
+		add_action( 'profile_update', [ $this, 'onProfileUpdate' ] );
+		add_action( 'woocommerce_update_customer', [ $this, 'onProfileUpdate' ] );
 	}
 
 	/**
@@ -85,7 +86,7 @@ class CartEmail {
 		if ( ! is_user_logged_in() ) {
 			return null;
 		}
-		return sanitize_email( wp_get_current_user()->user_email ) ?: null;
+		return sanitize_email( get_user_meta(get_current_user_id(), 'billing_email', true) ?: wp_get_current_user()->user_email ) ?: null;
 	}
 
 	private function getCurrentCartId() {
@@ -203,8 +204,8 @@ class CartEmail {
 
 	public function onUserLogin( $user_login, $user ) {
 		try {
-			if ( $user instanceof \WP_User && $user->user_email ) {
-				$this->maybeUpdateCartEmailFromUserAccount( $user->user_email );
+			if ( $user instanceof \WP_User ) {
+				$this->maybeUpdateCartEmailFromUserAccount($user);
 			}
 		} catch ( \Exception $ex ) {
 			LiveCarts::instance()->debugLog( $ex->getMessage(), __FILE__, __LINE__ );
@@ -213,21 +214,12 @@ class CartEmail {
 		}
 	}
 
-	public function onProfileUpdate( $user_id, $old_user_data ) {
+	public function onProfileUpdate( $user_id ) {
 		try {
-			$user = get_userdata( $user_id );
-			if ( ! $user || ! $user->user_email ) {
-				return;
+			$user = wp_get_current_user();
+			if ((int) $user_id === (int) $user->ID) {
+				$this->maybeUpdateCartEmailFromUserAccount($user);
 			}
-
-			$oldEmail = is_object( $old_user_data ) && isset( $old_user_data->user_email ) ? $old_user_data->user_email : null;
-			if ( $oldEmail === $user->user_email ) {
-				// Email didn't change; nothing to do (avoids overwriting an "entered
-				// email" precedence choice on unrelated profile field updates).
-				return;
-			}
-
-			$this->maybeUpdateCartEmailFromUserAccount( $user->user_email );
 		} catch ( \Exception $ex ) {
 			LiveCarts::instance()->debugLog( $ex->getMessage(), __FILE__, __LINE__ );
 		} catch ( \Error $err ) {
@@ -240,15 +232,19 @@ class CartEmail {
 	 * email when there's no "entered email" in the session, or when "user
 	 * email" takes precedence.
 	 */
-	private function maybeUpdateCartEmailFromUserAccount( $userEmail ) {
+	private function maybeUpdateCartEmailFromUserAccount($user) {
 		$cartId = $this->getCurrentCartId();
 		if ( ! $cartId ) {
 			return;
 		}
-
-		$enteredEmail = $this->getEnteredEmail();
-		if ( ! $enteredEmail || self::getPrecedence() === 'user' ) {
-			$this->updateCartEmail( $cartId, $userEmail );
+		
+		if (self::getPrecedence() !== 'user') {
+			$enteredEmail = $this->getEnteredEmail();
+			if ($enteredEmail) {
+				return;
+			}
 		}
+		
+		$this->updateCartEmail( $cartId, get_user_meta($user->ID, 'billing_email', true) ?: $user->user_email );
 	}
 }

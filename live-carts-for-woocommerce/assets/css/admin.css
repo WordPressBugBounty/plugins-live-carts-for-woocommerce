@@ -627,6 +627,12 @@ textarea.phplugins-lc-debug-log {
   border-radius: 0 0 5px 5px;
 }
 
+.berrypress-page .berrypress-btn.disabled,
+.berrypress-page .berrypress-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 .berrypress-page .berrypress-btn.berrypress-btn-icon.disabled,
 .berrypress-page .berrypress-btn.berrypress-btn-secondary.disabled,
 .berrypress-page .berrypress-btn.berrypress-btn-icon:disabled,
@@ -635,8 +641,6 @@ textarea.phplugins-lc-debug-log {
   border-color: #e6e9f4;
   background-color: #F3F5F9;
   opacity: 0.6;
-  cursor: not-allowed;
-  pointer-events: none;
 }
 .berrypress-page .berrypress-btn.berrypress-btn-icon.disabled:hover,
 .berrypress-page .berrypress-btn.berrypress-btn-secondary.disabled:hover,
@@ -785,6 +789,115 @@ textarea.phplugins-lc-debug-log {
   background-color: transparent;
 }
 
+.berrypress-modal {
+  display: none;
+  padding: 20px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background-color: #FEFEFE;
+  height: max-content;
+  max-width: 90%;
+  overflow: auto;
+  border-radius: 7px;
+  box-sizing: border-box;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s ease-in-out;
+  z-index: 0;
+}
+
+.berrypress-modal.berrypress-active {
+  display: block;
+  z-index: 1000001;
+  opacity: 1;
+  visibility: visible;
+}
+
+.berrypress-modal-xl {
+  width: 1200px;
+  max-width: 90%;
+  max-height: 90%;
+}
+
+.berrypress-modal-lg {
+  width: 900px;
+  max-width: 90%;
+  max-height: 90%;
+}
+
+body:has(.berrypress-modal.berrypress-active)::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.4);
+  z-index: 1000000;
+}
+
+.berrypress-modal.berrypress-loading {
+  pointer-events: none;
+}
+.berrypress-modal.berrypress-loading > * {
+  opacity: 0.5;
+  filter: blur(0.7px);
+  transition: opacity 0.2s ease-in-out, filter 0.2s ease-in-out;
+}
+.berrypress-modal.berrypress-loading::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border: 3px solid #d7dbec;
+  border-top-color: #0070F0;
+  border-radius: 50%;
+  animation: berrypress-spin 0.8s linear infinite;
+  z-index: 1;
+}
+
+.berrypress-modal .berrypress-modal-close.berrypress-modal-close-top {
+  padding: 0.3rem;
+  border-radius: 5px;
+  transition: opacity 0.3s ease;
+  top: 12px;
+  right: 22px;
+  position: absolute;
+  line-height: 22px;
+}
+.berrypress-modal .berrypress-modal-close.berrypress-modal-close-top i {
+  display: flex;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 500;
+}
+.berrypress-modal .berrypress-modal-close.berrypress-modal-close-top:hover {
+  background-color: #F3F5F9;
+}
+
+.berrypress-modal a:focus,
+.berrypress-modal button:focus,
+.berrypress-modal input:focus,
+.berrypress-modal select:focus,
+.berrypress-modal textarea:focus,
+.berrypress-modal [tabindex]:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #0070F0;
+}
+
+@media (max-width: 481px) {
+  .berrypress-modal-xl {
+    max-width: 98%;
+    max-height: 98%;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
 i.berrypress-icon-delete::before {
   content: "\e872";
 }
@@ -1291,6 +1404,12 @@ table.berrypress_page_live-carts-for-woocommerce tbody .check-column {
 }
 table.berrypress_page_live-carts-for-woocommerce tbody .check-column label:hover {
   background-color: transparent;
+}
+
+table.berrypress_page_live-carts-for-woocommerce.berrypress-table-small tbody .check-column,
+table.berrypress_page_live-carts-for-woocommerce.berrypress-table-small tfoot .check-column,
+table.berrypress_page_live-carts-for-woocommerce.berrypress-table-small thead .check-column {
+  padding: 7px 10px 0 5px !important;
 }
 
 .berrypress_page_live-carts-for-woocommerce #screen-options-apply.button-primary {
@@ -1819,6 +1938,18 @@ table.berrypress_page_live-carts-for-woocommerce tbody .check-column label:hover
 .phplugins-lc-table-scroll {
   clear: both;
   overflow-x: auto;
+}
+
+.phplugins-lc-table-scroll-top {
+  clear: both;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.phplugins-lc-table-scroll-top > div {
+  height: 1px;
+}
+.phplugins-lc-table-scroll-top[hidden] {
+  display: none;
 }
 
 .berrypress_page_live-carts-for-woocommerce .berrypress-content {

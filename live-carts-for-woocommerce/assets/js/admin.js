@@ -356,3 +356,262 @@ document.addEventListener('click', function(e) {
 		cancel.closest('details').removeAttribute('open');
 	}
 });
+
+// Modals (.berrypress-modal): opened by [data-lc-open-modal="<modal id>"], closed by .berrypress-modal-close or Esc.
+// Focus moves into the modal, is kept inside while it is open, and returns to the opener on close.
+(function() {
+	var FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+	var lastTrigger = null;
+
+	function visibleFocusable(modal) {
+		return Array.prototype.filter.call(modal.querySelectorAll(FOCUSABLE), function(el) {
+			return el.offsetParent !== null;
+		});
+	}
+
+	function trapTab(e) {
+		var modal = document.querySelector('.berrypress-modal.berrypress-active');
+		if (!modal || e.key !== 'Tab') {
+			return;
+		}
+		var items = visibleFocusable(modal);
+		if (!items.length) {
+			return;
+		}
+		var first = items[0], last = items[items.length - 1];
+		if (e.shiftKey && document.activeElement === first) {
+			e.preventDefault();
+			last.focus();
+		} else if (!e.shiftKey && document.activeElement === last) {
+			e.preventDefault();
+			first.focus();
+		}
+	}
+
+	function openModal(modal, trigger) {
+		lastTrigger = trigger;
+		modal.classList.add('berrypress-active');
+		var items = visibleFocusable(modal);
+		if (items.length) {
+			// First real control, not the close button.
+			(modal.querySelector('select, input:not([type="hidden"])') || items[0]).focus();
+		}
+		document.addEventListener('keydown', trapTab);
+	}
+
+	function closeModal(modal) {
+		modal.classList.remove('berrypress-active');
+		document.removeEventListener('keydown', trapTab);
+		if (lastTrigger && document.contains(lastTrigger)) {
+			lastTrigger.focus();
+		}
+		lastTrigger = null;
+	}
+
+	// "Send recovery email" modal: fill in the cart, nonce, recipient and which emails were already sent.
+	function fillRecoveryModal(modal, trigger) {
+		var form = modal.querySelector('form');
+		if (!form) {
+			return;
+		}
+		if (!trigger.getAttribute('data-cart-id')) {
+			// An opener without cart data: don't leave the previous cart's id and nonce in the form.
+			form.elements.cart_id.value = '';
+			form.elements._wpnonce.value = '';
+			return;
+		}
+		form.elements.cart_id.value = trigger.getAttribute('data-cart-id');
+		form.elements._wpnonce.value = trigger.getAttribute('data-nonce') || '';
+		form.elements.phplugins_lc_recovery_force.checked = false;
+		modal.querySelector('.phplugins-lc-recipient').textContent = trigger.getAttribute('data-recipient') || '';
+
+		var sent = {};
+		try {
+			sent = JSON.parse(trigger.getAttribute('data-sent') || '{}') || {};
+		} catch (err) {
+			sent = {};
+		}
+		var select = form.elements.phplugins_lc_recovery_email_id;
+		var unsent = null;
+		Array.prototype.forEach.call(select.options, function(option) {
+			var title = option.getAttribute('data-title') || option.textContent;
+			if (sent[option.value]) {
+				option.textContent = title + ' \u2014 ' + wp.i18n.sprintf(wp.i18n.__('sent %s', 'live-carts-for-woocommerce'), sent[option.value]);
+			} else {
+				option.textContent = title;
+				unsent = unsent || option;
+			}
+		});
+		// Preselect the first email that has not been sent yet (all sent: keep the first).
+		select.value = (unsent || select.options[0]).value;
+		modal._lcSent = sent;
+		toggleForceRow(modal);
+	}
+
+	// "Send again" only makes sense when the selected email was already sent for this cart.
+	function toggleForceRow(modal) {
+		var form = modal.querySelector('form');
+		var row = modal.querySelector('.phplugins-lc-force-row');
+		if (!form || !row) {
+			return;
+		}
+		var wasSent = !!(modal._lcSent && modal._lcSent[form.elements.phplugins_lc_recovery_email_id.value]);
+		row.classList.toggle('berrypress-hidden', !wasSent);
+		if (!wasSent) {
+			form.elements.phplugins_lc_recovery_force.checked = false;
+		}
+	}
+
+	document.addEventListener('change', function(e) {
+		if (e.target.name === 'phplugins_lc_recovery_email_id') {
+			toggleForceRow(e.target.closest('.berrypress-modal'));
+		}
+	});
+
+	document.addEventListener('click', function(e) {
+		var opener = e.target.closest('[data-lc-open-modal]');
+		if (opener) {
+			var modal = document.getElementById(opener.getAttribute('data-lc-open-modal'));
+			if (modal) {
+				e.preventDefault();
+				// Opened from a dropdown item: close the menu, and give focus back to the dropdown's button, since the item is hidden by then.
+				var dropdown = opener.closest('.berrypress-dropdown');
+				var focusTarget = opener;
+				if (dropdown) {
+					var menu = dropdown.querySelector('.berrypress-dropdown-menu');
+					var menuTrigger = dropdown.querySelector('.berrypress-dropdown-trigger');
+					if (menu) {
+						menu.classList.add('berrypress-hidden');
+					}
+					if (menuTrigger) {
+						menuTrigger.setAttribute('aria-expanded', 'false');
+						focusTarget = menuTrigger;
+					}
+				}
+				fillRecoveryModal(modal, opener);
+				openModal(modal, focusTarget);
+			}
+			return;
+		}
+
+		var closer = e.target.closest('.berrypress-modal-close');
+		if (closer) {
+			closeModal(closer.closest('.berrypress-modal'));
+		}
+	});
+
+	document.addEventListener('keydown', function(e) {
+		if (e.key === 'Escape') {
+			var open = document.querySelector('.berrypress-modal.berrypress-active');
+			if (open) {
+				closeModal(open);
+			}
+		}
+	});
+})();
+
+// Copy to clipboard: a [data-lc-copy="<text>"] element (e.g. "Copy recovery link" in the cart list menu) copies its value,
+// says so for a moment, then closes the dropdown it sits in.
+(function() {
+	function copyText(text) {
+		if (navigator.clipboard && window.isSecureContext) {
+			return navigator.clipboard.writeText(text);
+		}
+		// Plain-http admin screens have no async clipboard API.
+		return new Promise(function(resolve, reject) {
+			var field = document.createElement('textarea');
+			field.value = text;
+			field.setAttribute('readonly', '');
+			field.style.position = 'fixed';
+			field.style.opacity = '0';
+			document.body.appendChild(field);
+			field.select();
+			var ok = false;
+			try {
+				ok = document.execCommand('copy');
+			} catch (err) {
+				ok = false;
+			}
+			document.body.removeChild(field);
+			if (ok) {
+				resolve();
+			} else {
+				reject();
+			}
+		});
+	}
+
+	document.addEventListener('click', function(e) {
+		var item = e.target.closest('[data-lc-copy]');
+		if (!item) {
+			return;
+		}
+		e.preventDefault();
+		var label = item.textContent;
+
+		copyText(item.getAttribute('data-lc-copy')).then(function() {
+			item.textContent = wp.i18n.__('Copied!', 'live-carts-for-woocommerce');
+		}, function() {
+			item.textContent = wp.i18n.__('Copy failed', 'live-carts-for-woocommerce');
+		}).then(function() {
+			setTimeout(function() {
+				item.textContent = label;
+				var dropdown = item.closest('.berrypress-dropdown');
+				if (dropdown) {
+					dropdown.querySelector('.berrypress-dropdown-menu').classList.add('berrypress-hidden');
+					var trigger = dropdown.querySelector('.berrypress-dropdown-trigger');
+					trigger.setAttribute('aria-expanded', 'false');
+					trigger.focus();
+				}
+			}, 900);
+		});
+	});
+})();
+
+// Cart list: a second horizontal scrollbar above the table, kept in sync with the wrapper's own one at the bottom,
+// so a wide table can be scrolled without first going to its end. Shown only while the table is wider than the wrapper.
+(function() {
+	function addTopScrollbar(scroller) {
+		var bar = document.createElement('div');
+		var spacer = document.createElement('div');
+		bar.className = 'phplugins-lc-table-scroll-top';
+		// The wrapper below keeps the real, keyboard-reachable scrolling; this is a mouse shortcut to the same thing.
+		bar.setAttribute('aria-hidden', 'true');
+		bar.hidden = true;
+		bar.appendChild(spacer);
+		scroller.parentNode.insertBefore(bar, scroller);
+
+		function update() {
+			spacer.style.width = scroller.scrollWidth + 'px';
+			bar.hidden = scroller.scrollWidth <= scroller.clientWidth;
+			bar.scrollLeft = scroller.scrollLeft;
+		}
+
+		// Each side copies the other's position; the echo event finds them equal and stops there.
+		bar.addEventListener('scroll', function() {
+			if (scroller.scrollLeft !== bar.scrollLeft) {
+				scroller.scrollLeft = bar.scrollLeft;
+			}
+		});
+		scroller.addEventListener('scroll', function() {
+			if (bar.scrollLeft !== scroller.scrollLeft) {
+				bar.scrollLeft = scroller.scrollLeft;
+			}
+		});
+
+		if (window.ResizeObserver) {
+			var observer = new ResizeObserver(update);
+			observer.observe(scroller);
+			if (scroller.firstElementChild) {
+				observer.observe(scroller.firstElementChild);
+			}
+		} else {
+			window.addEventListener('resize', update);
+		}
+		update();
+	}
+
+	document.addEventListener('DOMContentLoaded', function() {
+		document.querySelectorAll('.phplugins-lc-table-scroll').forEach(addTopScrollbar);
+	});
+})();

@@ -1,7 +1,7 @@
 <?php
 /*
  * Plugin Name:       Live Carts for WooCommerce: Track Active, Abandoned, and Converted Carts & Wishlists in Real Time!
- * Version:           2.1.1
+ * Version:           2.1.2
  * Description:       Track active, abandoned, and converted WooCommerce carts and wishlists (Wishlist, Save for Later) in real time from the WordPress admin
  * Author:            BerryPress
  * Plugin URI:        https://berrypress.com/
@@ -12,10 +12,9 @@
  * Domain Path:       /languages
  * GitHub Plugin URI: BerryPress/live-carts-for-woocommerce
  * Requires at least: 6.5.0
- * Tested up to:      7.1
  * Requires PHP:      7.0
  * WC requires at least: 7.0
- * WC tested up to:   11.2
+ * WC tested up to:   11.3
  */
 
 namespace BerryPress\LiveCarts;
@@ -23,10 +22,10 @@ namespace BerryPress\LiveCarts;
 defined( 'ABSPATH' ) || exit;
 
 class LiveCarts {
-	const VERSION = '2.1.1', CART_ABANDON_TIME = 7200, CART_ARCHIVE_DAYS = 30, MAX_CARTS_WITH_REVISIONS = 100, ADMIN_CAPABILITY = 'manage_woocommerce';
+	const VERSION = '2.1.2', CART_ABANDON_TIME = 7200, CART_ARCHIVE_DAYS = 30, MAX_CARTS_WITH_REVISIONS = 100, ADMIN_CAPABILITY = 'manage_woocommerce';
 
 	private $currentCart, $currentCartId;
-	private static $instance;
+	private static $instance, $isCreatingCartFromAjaxRequest = false;
 
 	public static function instance() {
 		if (!isset(self::$instance)) {
@@ -145,9 +144,20 @@ class LiveCarts {
 		add_action('woocommerce_cart_reset', [$this, 'requestUpdateCartContents']);
 		add_action('woocommerce_after_calculate_totals', [$this, 'requestUpdateCartContents']);
 		add_action('woocommerce_order_status_changed', [$this, 'onOrderStatusChanged'], 10, 4);
-		
+
+		// Keep the Live Carts cart ID alongside WooCommerce's persistent cart (user meta), so it survives a lost session
+		add_action('added_user_meta', [$this, 'onPersistentCartSaved'], 10, 4);
+		add_action('updated_user_meta', [$this, 'onPersistentCartSaved'], 10, 4);
+
+		// "Create Live Carts via ajax": the cart is created by a nonce-protected AJAX request fired from a small footer script
+		add_action('wp_ajax_phplugins_carts_create_cart', [$this, 'ajaxCreateCart']);
+		add_action('wp_ajax_nopriv_phplugins_carts_create_cart', [$this, 'ajaxCreateCart']);
+		if (self::isAjaxCartCreationEnabled()) {
+			add_action('wp_footer', [$this, 'maybeOutputAjaxCreateCartScript']);
+		}
+
 		add_shortcode('berrypress_live_cart_id', [$this, 'cartIdShortcode']);
-		
+
 		add_action('woocommerce_checkout_order_created', [$this, 'handleNewOrder']);
 		add_action('woocommerce_store_api_checkout_order_processed', [$this, 'handleNewOrder']);
 		
@@ -158,6 +168,11 @@ class LiveCarts {
 		
 		require_once(__DIR__.'/includes/recovery-emails.php');
 		RecoveryEmails::instance();
+
+		if ( is_admin() ) {
+			require_once(__DIR__.'/includes/cart-row-actions.php');
+			CartRowActions::instance();
+		}
 
 		if ( !get_option( 'phplugins_carts_no_track_cart_emails' ) ) {
 			require_once(__DIR__.'/includes/visitor-email.php');
@@ -298,6 +313,12 @@ class LiveCarts {
 					update_option('phplugins_carts_logged_in_only', 1);
 				}
 
+				if (empty($_POST['phplugins_carts_ajax_create'])) {
+					update_option('phplugins_carts_no_ajax_create', 1);
+				} else {
+					delete_option('phplugins_carts_no_ajax_create');
+				}
+
 				if (empty($_POST['phplugins_carts_show_id'])) {
 					delete_option('phplugins_carts_show_id');
 				} else {
@@ -318,6 +339,15 @@ class LiveCarts {
 					delete_option( 'phplugins_carts_recovery_sender_email' );
 				}
 	
+				if ( isset( $_POST['phplugins_carts_recovery_cooldown_hours'] ) ) {
+					$cooldownHours = max( (int) $_POST['phplugins_carts_recovery_cooldown_hours'], 0 );
+					if ( RecoveryEmails::DEFAULT_COOLDOWN_HOURS === $cooldownHours ) {
+						delete_option( RecoveryEmails::OPTION_COOLDOWN_HOURS );
+					} else {
+						update_option( RecoveryEmails::OPTION_COOLDOWN_HOURS, $cooldownHours, false );
+					}
+				}
+
 				if ( empty( $_POST['phplugins_carts_show_recent_orders'] ) ) {
 					update_option( 'phplugins_carts_hide_recent_orders', 1 );
 				} else {
@@ -809,8 +839,9 @@ class LiveCarts {
 		foreach ($trashedIds as $cartId) {
 
 			if (
+				// query() returns the number of deleted rows, which is 0 (not a failure) for a cart that never had any contents.
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$wpdb->query(
+				false !== $wpdb->query(
 					$wpdb->prepare(
 						'DELETE FROM ' . $wpdb->prefix . 'phplugins_cart_contents WHERE cart_id=%d',
 						$cartId
@@ -831,8 +862,16 @@ class LiveCarts {
 			}
 		
 		}
+		
+		self::cleanUpSentEmails();
 
 		return $successIds;
+	}
+	
+	public static function cleanUpSentEmails() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query('DELETE FROM '.$wpdb->prefix.'phplugins_recovery_emails_sent WHERE cart_id NOT IN (SELECT cart_id FROM '.$wpdb->prefix.'phplugins_carts WHERE archived=0)');
 	}
 
 	/**
@@ -923,6 +962,10 @@ class LiveCarts {
 			$this->currentCart = $cart;
 			$this->currentCartId = WC()->session->get( 'phplugins_cart_id', null );
 			$this->debugLog('onCartLoaded: session cart_id=' . ($this->currentCartId ?? 'null') . ', cart_empty=' . ($cart->is_empty() ? 'yes' : 'no') . ', items=' . count($cart->get_cart_contents()), __FILE__, __LINE__, 'info');
+			if (empty($this->currentCartId)) {
+				// A logged-in user whose session was lost (e.g. re-login) gets their persistent cart back from user meta: get their Live Carts cart back too
+				$this->restoreCartIdFromPersistentCart($cart);
+			}
 			if (empty($this->currentCartId) || !$this->validateCurrentCart()) {
 				try {
 					$this->createNewCart($cart);
@@ -1023,6 +1066,84 @@ class LiveCarts {
 		return (int) $data['phplugins_cart_id'] ?: null;
 	}
 
+	/**
+	 * The user meta key under which WooCommerce stores a logged-in user's persistent cart.
+	 * We add our own `phplugins_cart_id` entry to that same array.
+	 */
+	private static function getPersistentCartMetaKey() {
+		return '_woocommerce_persistent_cart_' . get_current_blog_id();
+	}
+
+	/**
+	 * Runs whenever user meta is added or updated. When it's WooCommerce saving the current user's
+	 * persistent cart, adds the session's Live Carts cart ID to it. WooCommerce overwrites the whole
+	 * array on every save, so this has to happen on every save.
+	 */
+	public function onPersistentCartSaved($metaId, $userId, $metaKey, $metaValue) {
+		try {
+			if ($metaKey !== self::getPersistentCartMetaKey() || (int) $userId !== get_current_user_id()) {
+				return;
+			}
+			$this->storeCartIdInPersistentCart((int) $userId, $metaValue);
+		} catch (\Exception $ex) {
+			$this->debugLog($ex->getMessage(), __FILE__, __LINE__);
+		} catch (\Error $err) {
+			$this->debugLog($err->getMessage(), __FILE__, __LINE__);
+		}
+	}
+
+	/**
+	 * Adds the session's cart ID to a persistent cart value, saving it only if it isn't already there.
+	 * Callers must be the current user's request, since the cart ID comes from the current session.
+	 */
+	private function storeCartIdInPersistentCart($userId, $persistentCart) {
+		if (!is_array($persistentCart) || !isset($persistentCart['cart']) || empty($this->currentCartId)) {
+			return;
+		}
+
+		if (($persistentCart['phplugins_cart_id'] ?? 0) == $this->currentCartId) {
+			return;
+		}
+
+		$persistentCart['phplugins_cart_id'] = $this->currentCartId;
+		update_user_meta($userId, self::getPersistentCartMetaKey(), $persistentCart);
+	}
+
+	/**
+	 * When the current user's cart has just been loaded without a Live Carts cart ID (a new session after
+	 * logging in again, for example), puts the cart ID saved with their persistent cart back in the session,
+	 * if that cart is still valid. Without this, a new duplicate cart gets created.
+	 */
+	private function restoreCartIdFromPersistentCart($cart) {
+		global $wpdb;
+
+		$userId = get_current_user_id();
+		if (!$userId || $cart->is_empty()) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filter
+		if (!apply_filters('woocommerce_persistent_cart_enabled', true)) {
+			return;
+		}
+
+		$persistentCart = get_user_meta($userId, self::getPersistentCartMetaKey(), true);
+		$cartId = is_array($persistentCart) ? (int) ($persistentCart['phplugins_cart_id'] ?? 0) : 0;
+		if ($cartId <= 0) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$row = $wpdb->get_row($wpdb->prepare('SELECT user_id, status, type FROM '.$wpdb->prefix.'phplugins_carts WHERE cart_id=%d', $cartId));
+		if (!$row || $row->status === 'converted' || !ShopperLists::isCartType($row->type ?? '') || ((int) $row->user_id !== 0 && (int) $row->user_id !== $userId)) {
+			return;
+		}
+
+		$this->currentCartId = $cartId;
+		WC()->session->set('phplugins_cart_id', $cartId);
+		$this->debugLog('restoreCartIdFromPersistentCart: restored cart_id=' . $cartId . ', user_id=' . $userId, __FILE__, __LINE__, 'info');
+	}
+
 	public function validateCurrentCart() {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1039,6 +1160,221 @@ class LiveCarts {
 		return $valid;
 	}
 
+	/**
+	 * WooCommerce core AJAX actions whose purpose is to change the cart (add or remove an item,
+	 * apply or remove a coupon, change shipping, recalculate totals, place the order). A new
+	 * Live Carts cart may be created during these AJAX requests; during any other AJAX request
+	 * it may not.
+	 *
+	 * Other AJAX requests (wp-admin dashboard widgets, heartbeat, plugin and theme calls) fire
+	 * in parallel and can't be shopping actions. Each of them loads the same session before any
+	 * of them has saved the new cart ID to it, so each would otherwise create its own duplicate
+	 * cart for the same shopper.
+	 *
+	 * Names are WooCommerce's own: sent as `?wc-ajax=<name>`, or as `action=woocommerce_<name>`
+	 * to admin-ajax.php. Read-only requests (get_refreshed_fragments, get_variation,
+	 * get_customer_location) are deliberately excluded.
+	 *
+	 * @return string[]
+	 */
+	public static function getCartAjaxActionWhitelist() {
+		$actions = apply_filters('phplugins_live_carts_ajax_cart_actions', [
+			'add_to_cart',
+			'remove_from_cart',
+			'apply_coupon',
+			'remove_coupon',
+			'update_shipping_method',
+			'get_cart_totals',
+			'update_order_review',
+			'checkout'
+		]);
+
+		return is_array($actions) ? $actions : [];
+	}
+
+	/**
+	 * Whether the current request is allowed to create a new cart: any non-AJAX request, or an
+	 * AJAX request for one of the whitelisted WooCommerce core cart actions.
+	 *
+	 * @return bool
+	 */
+	private static function isCartCreationAllowedForRequest() {
+		if (self::isAjaxCartCreationEnabled()) {
+			return self::$isCreatingCartFromAjaxRequest;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only compared against a fixed whitelist; nothing is acted on or stored
+		$action = isset($_GET['wc-ajax']) ? sanitize_key(wp_unslash($_GET['wc-ajax'])) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only compared against a fixed whitelist; nothing is acted on or stored
+		if ($action === '' && wp_doing_ajax() && isset($_REQUEST['action'])) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only compared against a fixed whitelist; nothing is acted on or stored
+			$action = sanitize_key(wp_unslash($_REQUEST['action']));
+			if (strlen($action) < 13 || substr($action, 0, 12) !== 'woocommerce_') {
+				return false;
+			}
+			$action = substr($action, 12);
+		}
+
+		return $action === '' || in_array($action, self::getCartAjaxActionWhitelist(), true);
+	}
+
+	/**
+	 * Whether carts are created by an AJAX request fired from the page footer (the "Create Live Carts via ajax"
+	 * setting, on by default) instead of while the page loads. Bots that follow add-to-cart links without running
+	 * JavaScript then don't leave a cart behind.
+	 *
+	 * @return bool
+	 */
+	public static function isAjaxCartCreationEnabled() {
+		return !get_option('phplugins_carts_no_ajax_create');
+	}
+
+	/**
+	 * Footer script for "Create Live Carts via ajax": when the visitor has items in their cart but no Live Carts
+	 * cart yet, asks the server (ajaxCreateCart()) to create it once the page has loaded.
+	 */
+	public function maybeOutputAjaxCreateCartScript() {
+		try {
+			if (!isset($this->currentCart) || !empty($this->currentCartId) || $this->currentCart->is_empty()) {
+				return;
+			}
+			if (!function_exists('WC') || !WC()->session || WC()->session->get('phplugins_cart_converted', false)) {
+				return;
+			}
+			if (get_option('phplugins_carts_logged_in_only') && !get_current_user_id()) {
+				return;
+			}
+			// Same opt-out as createNewCart(), so a page that wouldn't get a cart doesn't fire a pointless request
+			if (!apply_filters('phplugins_live_carts_should_create_cart', true, $this->currentCart)) {
+				return;
+			}
+			
+			WC()->session->set( 'phplugins_cart_ajax_create_referer', get_option('phplugins_carts_no_url') ? null : add_query_arg([]) );
+
+			$url = add_query_arg([
+				'action' => 'phplugins_carts_create_cart',
+				'nonce' => wp_create_nonce('phplugins_carts_create_cart'),
+			], admin_url('admin-ajax.php'));
+
+			wp_print_inline_script_tag(
+				'(function(){if(!window.fetch){return;}'
+				. 'function go(){fetch('.wp_json_encode(esc_url_raw($url)).',{method:"GET",credentials:"same-origin",keepalive:true}).catch(function(){});}'
+				. 'if(document.readyState==="complete"){go();}else{window.addEventListener("load",go);}'
+				. '})();',
+				['id' => 'phplugins-live-carts-create-cart']
+			);
+		} catch (\Exception $ex) {
+			$this->debugLog($ex->getMessage(), __FILE__, __LINE__);
+		} catch (\Error $err) {
+			$this->debugLog($err->getMessage(), __FILE__, __LINE__);
+		}
+	}
+
+	/**
+	 * AJAX handler for "Create Live Carts via ajax": creates the cart of the current visitor's WooCommerce cart.
+	 * This is the only place a cart gets created while that setting is on. Requires the nonce printed with the footer script.
+	 */
+	public function ajaxCreateCart() {
+		try {
+			if (!check_ajax_referer('phplugins_carts_create_cart', 'nonce', false)) {
+				wp_send_json_error(null, 403);
+				return;
+			}
+
+			// Set by onCartLoaded() earlier in this request; absent when the request has no WooCommerce session or cart
+			if (!isset($this->currentCart)) {
+				wp_send_json_error();
+				return;
+			}
+			
+			$locked = null;
+
+			if (empty($this->currentCartId) && self::isAjaxCartCreationEnabled()) {
+				// Pages loaded at the same time (several tabs, or a click before the previous page's request finished)
+				// each send this request with a session that has no cart yet: WooCommerce saves the session only when
+				// a request ends. Only one of them may create the cart.
+				$customerId = (string) WC()->session->get_customer_id();
+				if (!empty($customerId)) {
+					$customerIdHash = md5($customerId);
+					$lockName = 'phplugins_carts_create_' . $customerIdHash;
+					$locked = $this->getCartCreationLock($lockName);
+					if ($locked === false) {
+						// Another request already has the lock; nothing more to do here
+						wp_send_json_success();
+						return;
+					}
+				}
+
+				self::$isCreatingCartFromAjaxRequest = true;
+				$this->createNewCart($this->currentCart, true);
+				if (!empty($this->currentCartId)) {
+					$this->updateCartContents();
+				}
+
+			}
+			
+			$cartCreateSuccess = true;
+			
+		} catch (\Exception $ex) {
+			$this->debugLog($ex->getMessage(), __FILE__, __LINE__);
+		} catch (\Error $err) {
+			$this->debugLog($err->getMessage(), __FILE__, __LINE__);
+		}
+		
+		self::$isCreatingCartFromAjaxRequest = false;
+		
+		if ($locked === true) {
+			add_action('shutdown', function() use ($lockName) {
+				try {
+					sleep(2);
+					$this->releaseCartCreationLock($lockName);
+				} catch (\Exception $ex) {
+					$this->debugLog($ex->getMessage(), __FILE__, __LINE__);
+				} catch (\Error $err) {
+					$this->debugLog($err->getMessage(), __FILE__, __LINE__);
+				}
+			}, 99); // after woo writes session
+		}
+		
+		empty($cartCreateSuccess) ? wp_send_json_error() : wp_send_json_success();
+		
+	}
+
+	/**
+	 * Attemps to create a named MySQL lock, so that requests of the same visitor create their cart one at a
+	 * time. Best-effort: if the database doesn't support named locks (SQLite, some clusters), the cart is created
+	 * without one, and the database error is not reported for every new cart.
+	 *
+	 * @param string $lockName
+	 * @return bool|null true if the lock was acquired, false if the lock is already held by another script, null on
+	 * failure.
+	 */
+	private function getCartCreationLock($lockName) {
+		global $wpdb;
+		$suppressed = $wpdb->suppress_errors(true);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lockName));
+		$wpdb->suppress_errors($suppressed);
+		
+		if ($locked === '1') {
+			return true;
+		}
+		if ($locked === '0') {
+			return false;
+		}
+		return null;
+	}
+
+	/**
+	 * @param string $lockName
+	 */
+	private function releaseCartCreationLock($lockName) {
+		global $wpdb;
+		$suppressed = $wpdb->suppress_errors(true);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lockName));
+		$wpdb->suppress_errors($suppressed);
+	}
+
 	public function createNewCart($cart) {
 		global $wpdb;
 		
@@ -1046,8 +1382,8 @@ class LiveCarts {
 		if ($isConvertedCart && $cart->is_empty()) {
 			WC()->session->set( 'phplugins_cart_converted', null );
 		}
-		
-		if (!apply_filters('phplugins_live_carts_should_create_cart', !$cart->is_empty() && !$isConvertedCart, $cart)) {
+
+		if (!apply_filters('phplugins_live_carts_should_create_cart', !$cart->is_empty() && !$isConvertedCart && self::isCartCreationAllowedForRequest(), $cart)) {
 			return;
 		}
 
@@ -1112,6 +1448,11 @@ class LiveCarts {
 		
 		$this->debugLog('createNewCart: new cart_id=' . $cartId . ', user_id=' . get_current_user_id(), __FILE__, __LINE__, 'info');
 
+		// WooCommerce usually saves the persistent cart before this cart exists (when the first item is added)
+		if (get_current_user_id()) {
+			$this->storeCartIdInPersistentCart(get_current_user_id(), get_user_meta(get_current_user_id(), self::getPersistentCartMetaKey(), true));
+		}
+
 		do_action('phplugins_live_carts_cart_created', $cartId);
 
 		$this->cartSeen();
@@ -1143,9 +1484,18 @@ class LiveCarts {
 				'ip_address' => '%s'
 			];
 			
-			if (!get_option('phplugins_carts_no_url') && !is_404() && !is_admin() && !wp_doing_ajax() && !wp_is_serving_rest_request()) {
-				$updateValues['last_url'] = add_query_arg([]);
-				$updateFormats['last_url'] = '%s';
+			if (!get_option('phplugins_carts_no_url') && !is_404() && !wp_is_serving_rest_request()) {
+				if ( !is_admin() && !wp_doing_ajax() ) {
+					$updateValues['last_url'] = add_query_arg([]);
+					$updateFormats['last_url'] = '%s';
+				} else if ( in_array(current_action(), [ 'wp_ajax_phplugins_carts_create_cart', 'wp_ajax_nopriv_phplugins_carts_create_cart' ]) ) {
+					$referer = WC()->session->get( 'phplugins_cart_ajax_create_referer' );
+					if ($referer) {
+						$updateValues['last_url'] = $referer;
+						$updateFormats['last_url'] = '%s';
+						WC()->session->set( 'phplugins_cart_ajax_create_referer', null );
+					}
+				}
 			}
 			
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1517,6 +1867,7 @@ class LiveCarts {
 			
 			foreach ( $itemChangeEvents as list( $hook, $payload ) ) {
 				try {
+					// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- $hook is one of the prefixed phplugins_live_carts_items_* hooks from computeItemChangeEvents()
 					do_action( $hook, $cartId, $payload );
 				} catch (\Throwable $x) {}
 			}
@@ -1537,7 +1888,7 @@ class LiveCarts {
 			global $wpdb;
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$cart_data = $wpdb->get_row( $wpdb->prepare( "SELECT cart_id, session_key, coupon FROM {$wpdb->prefix}phplugins_carts WHERE recovery_key = %s AND trashed = 0", $key ) );
+			$cart_data = $wpdb->get_row( $wpdb->prepare( "SELECT cart_id, session_key, coupon FROM {$wpdb->prefix}phplugins_carts WHERE recovery_key = %s AND trashed = 0 AND archived = 0", $key ) );
 			
 			if ( $cart_data ) {
 				$wc = WC();
@@ -1642,24 +1993,9 @@ class LiveCarts {
 				WHERE type=%s
 					AND last_seen < %s',
 				ShopperLists::TYPE_CART,
-				wp_date('Y-m-d H:i:s', time() - apply_filters('phplugins_live_carts_archive_time', (self::CART_ARCHIVE_DAYS * 86400)), new \DateTimeZone('UTC'))
+				wp_date('Y-m-d H:i:s', time() - self::getCartAchiveTime(), new \DateTimeZone('UTC'))
 			)
 		);
-
-		// Archived shopper lists always use the free default retention window.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		/*
-		$wpdb->query(
-			$wpdb->prepare(
-				'UPDATE '.$wpdb->prefix.'phplugins_carts
-				SET archived=1
-				WHERE type LIKE %s
-					AND last_seen < %s',
-				$wpdb->esc_like( ShopperLists::TYPE_LIST_PREFIX ) . '%',
-				wp_date('Y-m-d H:i:s', time() - (self::CART_ARCHIVE_DAYS * 86400), new \DateTimeZone('UTC'))
-			)
-		);
-		*/
 
 		// Delete archived/orphaned cart contents
 		
@@ -1671,6 +2007,19 @@ class LiveCarts {
 				WHERE c.cart_id='.$wpdb->prefix.'phplugins_cart_contents.cart_id AND NOT c.archived
 			)'
 		);
+		
+		// Delete archived/orphaned cart recovery email logs
+		
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			'DELETE FROM '.$wpdb->prefix.'phplugins_recovery_emails_sent
+			WHERE NOT EXISTS(
+				SELECT 1 FROM '.$wpdb->prefix.'phplugins_carts c
+				WHERE c.cart_id='.$wpdb->prefix.'phplugins_recovery_emails_sent.cart_id AND NOT c.archived
+			)'
+		);
+		
+		self::cleanUpSentEmails();
 
 		// Maybe clear cart revisions
 		$maxCartsWithRevisions = apply_filters('phplugins_live_carts_max_carts_with_revisions', self::MAX_CARTS_WITH_REVISIONS);
@@ -1688,6 +2037,10 @@ class LiveCarts {
 				)
 			);
 		}
+	}
+	
+	public static function getCartAchiveTime() {
+		return apply_filters('phplugins_live_carts_archive_time', (self::CART_ARCHIVE_DAYS * 86400));
 	}
 		
 	public function hourlyScheduledTasks() {
@@ -1857,32 +2210,9 @@ class LiveCarts {
 			}
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$sentEmails = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT s.email_id, s.sent_at, p.post_title
-				FROM ' . $wpdb->prefix . 'phplugins_recovery_emails_sent s
-				LEFT JOIN ' . $wpdb->posts . ' p ON p.ID = s.email_id AND p.post_type = %s
-				WHERE s.cart_id = %d
-				ORDER BY s.sent_at ASC',
-				RecoveryEmails::POST_TYPE,
-				$cart_id
-			)
-		);
-
-		if ( $sentEmails ) {
-			foreach ( $sentEmails as $sentEmail ) {
-				$history[] = [
-					$sentEmail->sent_at,
-					[
-						[
-							'recovery-email',
-							isset( $sentEmail->post_title ) ? (string) $sentEmail->post_title : '',
-							(int) $sentEmail->email_id,
-						],
-					],
-				];
-			}
+		$recoveryEmailEntries = RecoveryEmails::getHistoryEntries( $cart_id );
+		if ( $recoveryEmailEntries ) {
+			$history = array_merge( $history, $recoveryEmailEntries );
 
 			usort(
 				$history,

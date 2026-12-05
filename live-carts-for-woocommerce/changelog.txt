@@ -1,3 +1,21 @@
+= 2.1.2 2026-12-05 =
+- Added: Cart list — a "Recovery Email" column shows when recovery emails were sent for a cart and how many went out.
+- Added: Send a recovery email manually, from the new Actions menu in the cart list or the envelope button on the cart page. Choose which email to send; an email that was already sent is only sent again if you tick "Send again". "Send a test copy to me" sends the email to your own address.
+- Added: Actions menu in the cart list: View cart, Send recovery email, Copy recovery link, View customer's orders, Email customer, and Move to Trash / Restore / Delete permanently. Actions that don't apply to a cart are greyed out with the reason.
+- Added: Cart history lists every recovery email that was sent, one entry each, and marks the ones sent manually and by whom. Emails sent before this update are carried over automatically.
+- Added: Settings -> Recovery Emails -> "Frequency": an automatic recovery email is not sent to an address that received the same email, or placed an order in a converted status with that billing email, within the set number of hours (default 24, 0 turns it off). When several carts share an email address, it gets that email only once. Emails you send manually are not affected.
+- Added: Each sent recovery email records the address it was sent to, and the cart history shows it.
+- Added: Developer filters `phplugins_live_carts_list_row_actions` (items of the Actions menu) and `phplugins_live_carts_action_notice_{noticeId}` (notices after a redirect); the REST revision entry for a sent recovery email has a `manual` field.
+- Added: Developer filter `phplugins_live_carts_ajax_cart_actions` (the WooCommerce AJAX actions that may create a cart).
+- Added: Settings -> Tracking -> "Create Live Carts via ajax" (on by default): a cart is created by a small background request once the page has loaded, so bots that follow add-to-cart links without running JavaScript no longer leave carts behind. A cart is not recorded if the customer doesn't load another page after adding the first product (for example, an express checkout straight from the product page).
+- Improved: The cart list sizes its columns to their content, shows the last visited URL on its own shortened line, and scrolls horizontally on narrow screens instead of squeezing every column. A second scrollbar is shown above the table.
+- Improved: Recovery email logs of carts that are archived or deleted are removed.
+- Fixed: A cart without any stored contents could not be deleted permanently from the Trash.
+- Fixed: A customer who logged in again got a new, duplicate cart. The cart now continues with its Live Carts cart ID, saved with the WooCommerce persistent cart.
+- Fixed: Requests running at the same time (for example dashboard widgets after logging in again, or several pages opened at once) could each create a duplicate cart. A visitor now gets one cart. With "Create Live Carts via ajax" off, only WooCommerce cart actions such as adding or removing items, coupons, shipping and checkout create it.
+- Fixed: Automatic recovery emails were sent to archived carts, and a recovery link could restore an archived cart.
+- Fixed: A newly published recovery email was sent to carts whose send time had already passed before the email was published. It now goes only to carts that reach its send time after it is published. Emails you send manually are not affected.
+
 = 2.1.1 2026-11-05 =
 - Added: Settings -> Integrations tab with an optional DocsBot integration. When enabled, the current cart ID is added to your private DocsBot widget's configuration, so it is logged in conversation history and can be used with the Live Carts skill. Requires the DocsBot plugin.
 - Improved: Clearer keyboard focus indicators in the table pagination and the BerryPress sidebar.

@@ -291,6 +291,7 @@ class Helpers {
 					'type'     => 'recovery_email_sent',
 					'email_id' => (int) ( $diff[2] ?? 0 ),
 					'title'    => (string) ( $diff[1] ?? '' ),
+					'manual'   => ! empty( $diff[3] ),
 				];
 		}
 

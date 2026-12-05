@@ -58,6 +58,10 @@ class RecoveryEmailsAdminPage {
 
 			if ( ! $is_new ) {
 				$post_data['ID'] = $post_id;
+				if ($email_status == 'publish' && get_post_status($post_id) != 'publish') {
+					$post_data['post_date'] = current_time('mysql');
+					$post_data['post_date_gmt'] = current_time('mysql', true);
+				}
 				$saved_id = wp_update_post( $post_data );
 			} else {
 				$saved_id = wp_insert_post( $post_data );
@@ -364,8 +368,31 @@ class RecoveryEmailsAdminPage {
 								</select>
 							</div>
 							<p class="berrypress-fs-13 berrypress-text-secondary"><?php esc_html_e( 'after cart was last seen', 'live-carts-for-woocommerce' ); ?></p>
+							<p class="description phplugins-lc-created-note">
+								<?php
+								echo $is_new
+									? esc_html__( 'Carts whose send time (last seen + this delay) has already passed when you activate this email will not receive it. Only carts that reach their send time after the email is activated are sent it.', 'live-carts-for-woocommerce' )
+									: esc_html__( 'Carts whose send time (last seen + this delay) had already passed when this email was activated do not receive it.', 'live-carts-for-woocommerce' );
+								?>
+							</p>
 							<p class="description">
-								<?php esc_html__( 'Exact email send time may vary depending on when hourly scheduled tasks (cron) are triggered in WordPress.', 'live-carts-for-woocommerce' ); ?>
+								<?php
+									
+									$archiveDays = (float) LiveCarts::getCartAchiveTime() / 86400;
+									printf(
+										// translators: %1$s and %3$s are <strong></strong> tags. %2$s is the number of days (including word "days") until a cart is archived.
+										esc_html__( '%1$sMust be less than the archive time of %2$s (and a safety margin).%3$s Exact email send time may vary depending on when hourly scheduled tasks (cron) are triggered in WordPress.', 'live-carts-for-woocommerce' ),
+										'<strong>',
+										esc_html(
+											sprintf(
+												// translators: %s is the number of days
+												_n( '%s day', '%s days', $archiveDays, 'live-carts-for-woocommerce'),
+												rtrim( rtrim( number_format( ceil($archiveDays * 100) / 100, 2 ), '0' ), '.' )
+											)
+										),
+										'</strong>'
+									);
+								?>
 							</p>
 						</div>
 
