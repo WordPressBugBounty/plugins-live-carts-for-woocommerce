@@ -1,3 +1,6 @@
+= 2.1.3 2026-12-06 =
+- Fixed: In the cart list, the Actions menu of every row was always open when Live Carts Pro was not active.
+
 = 2.1.2 2026-12-05 =
 - Added: Cart list — a "Recovery Email" column shows when recovery emails were sent for a cart and how many went out.
 - Added: Send a recovery email manually, from the new Actions menu in the cart list or the envelope button on the cart page. Choose which email to send; an email that was already sent is only sent again if you tick "Send again". "Send a test copy to me" sends the email to your own address.

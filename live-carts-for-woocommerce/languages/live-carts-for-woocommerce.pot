@@ -2,14 +2,14 @@
 # This file is distributed under the GPLv3+.
 msgid ""
 msgstr ""
-"Project-Id-Version: Live Carts for WooCommerce: Track Active, Abandoned, and Converted Carts & Wishlists in Real Time! 2.1.2\n"
+"Project-Id-Version: Live Carts for WooCommerce: Track Active, Abandoned, and Converted Carts & Wishlists in Real Time! 2.1.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/live-carts-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-04T00:24:56+00:00\n"
+"POT-Creation-Date: 2026-12-06T22:28:39+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: live-carts-for-woocommerce\n"
@@ -203,8 +203,8 @@ msgstr ""
 
 #: includes/admin-list.php:454
 #: includes/admin-list.php:458
-#: includes/recovery-emails.php:796
-#: includes/recovery-emails.php:839
+#: includes/recovery-emails.php:797
+#: includes/recovery-emails.php:840
 msgid "Send recovery email"
 msgstr ""
 
@@ -452,7 +452,7 @@ msgstr ""
 
 #: includes/admin-page.php:509
 #: includes/admin-page.php:1032
-#: includes/recovery-emails.php:857
+#: includes/recovery-emails.php:858
 msgid "Email"
 msgstr ""
 
@@ -1182,7 +1182,7 @@ msgid "Save Webhook"
 msgstr ""
 
 #: includes/api/class-webhooks.php:454
-#: includes/recovery-emails.php:877
+#: includes/recovery-emails.php:878
 msgid "Cancel"
 msgstr ""
 
@@ -1600,199 +1600,199 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: prefix of the subject line of a test copy of a recovery email
-#: includes/recovery-emails.php:373
+#: includes/recovery-emails.php:374
 msgid "[Test]"
 msgstr ""
 
-#: includes/recovery-emails.php:582
+#: includes/recovery-emails.php:583
 msgid "This cart was already converted to an order"
 msgstr ""
 
-#: includes/recovery-emails.php:583
+#: includes/recovery-emails.php:584
 msgid "This cart is in the Trash"
 msgstr ""
 
-#: includes/recovery-emails.php:584
+#: includes/recovery-emails.php:585
 msgid "This cart has no email address"
 msgstr ""
 
-#: includes/recovery-emails.php:585
+#: includes/recovery-emails.php:586
 msgid "There are no published recovery emails"
 msgstr ""
 
-#: includes/recovery-emails.php:587
+#: includes/recovery-emails.php:588
 msgid "Not available for this cart"
 msgstr ""
 
-#: includes/recovery-emails.php:677
+#: includes/recovery-emails.php:678
 msgid "A test copy was sent to your own email address."
 msgstr ""
 
 #. translators: %s: the email address of the admin who sent the test copy
-#: includes/recovery-emails.php:680
+#: includes/recovery-emails.php:681
 #, php-format
 msgid "A test copy was sent to %s."
 msgstr ""
 
-#: includes/recovery-emails.php:688
+#: includes/recovery-emails.php:689
 msgid "Recovery email sent."
 msgstr ""
 
-#: includes/recovery-emails.php:691
+#: includes/recovery-emails.php:692
 msgid "The test copy was not sent: your user account has no email address."
 msgstr ""
 
-#: includes/recovery-emails.php:692
+#: includes/recovery-emails.php:693
 msgid "This recovery email was already sent for this cart. Tick \"Send again\" to send it anyway."
 msgstr ""
 
-#: includes/recovery-emails.php:693
+#: includes/recovery-emails.php:694
 msgid "The recovery email was not sent: this cart has no email address."
 msgstr ""
 
-#: includes/recovery-emails.php:694
+#: includes/recovery-emails.php:695
 msgid "The recovery email was not sent: the cart is empty."
 msgstr ""
 
-#: includes/recovery-emails.php:695
+#: includes/recovery-emails.php:696
 msgid "The recovery email was not sent: this cart has already been converted to an order."
 msgstr ""
 
-#: includes/recovery-emails.php:696
+#: includes/recovery-emails.php:697
 msgid "The recovery email was not sent: this cart is in the Trash."
 msgstr ""
 
-#: includes/recovery-emails.php:697
+#: includes/recovery-emails.php:698
 msgid "The recovery email was not sent: this cart is archived."
 msgstr ""
 
-#: includes/recovery-emails.php:698
+#: includes/recovery-emails.php:699
 msgid "The recovery email was not sent: the cart was not found."
 msgstr ""
 
-#: includes/recovery-emails.php:699
+#: includes/recovery-emails.php:700
 msgid "The recovery email was not sent: please choose a published recovery email."
 msgstr ""
 
-#: includes/recovery-emails.php:700
+#: includes/recovery-emails.php:701
 msgid "WordPress could not send the email. Please check your site's email settings."
 msgstr ""
 
-#: includes/recovery-emails.php:701
+#: includes/recovery-emails.php:702
 msgid "The recovery email was not sent: WooCommerce emails are not available."
 msgstr ""
 
-#: includes/recovery-emails.php:703
+#: includes/recovery-emails.php:704
 msgid "The recovery email could not be sent."
 msgstr ""
 
-#: includes/recovery-emails.php:841
+#: includes/recovery-emails.php:842
 msgid "Close Dialog"
 msgstr ""
 
-#: includes/recovery-emails.php:852
+#: includes/recovery-emails.php:853
 msgid "Recipient:"
 msgstr ""
 
-#: includes/recovery-emails.php:868
+#: includes/recovery-emails.php:869
 msgid "Send again even though this email was already sent"
 msgstr ""
 
-#: includes/recovery-emails.php:872
+#: includes/recovery-emails.php:873
 msgid "Sends this email to your own address, with this cart's data. Nothing is recorded for the cart."
 msgstr ""
 
-#: includes/recovery-emails.php:872
+#: includes/recovery-emails.php:873
 msgid "Send a test copy to me"
 msgstr ""
 
-#: includes/recovery-emails.php:876
+#: includes/recovery-emails.php:877
 msgid "Send now"
 msgstr ""
 
-#: includes/recovery-emails.php:913
+#: includes/recovery-emails.php:914
 msgid "Customer"
 msgstr ""
 
-#: includes/recovery-emails.php:967
+#: includes/recovery-emails.php:968
 msgid "Quantity:"
 msgstr ""
 
-#: includes/review-request.php:274
+#: includes/review-request.php:275
 msgid "Thanks for the feedback!"
 msgstr ""
 
 #. translators: %s = product name
-#: includes/review-request.php:278
+#: includes/review-request.php:279
 #, php-format
 msgid "Would you mind sharing your experience by leaving a review? It helps other potential users decide if %s is right for them."
 msgstr ""
 
-#: includes/review-request.php:290
+#: includes/review-request.php:291
 msgid "Leave a review"
 msgstr ""
 
-#: includes/review-request.php:291
+#: includes/review-request.php:292
 msgid "I already left a review"
 msgstr ""
 
-#: includes/review-request.php:293
-#: includes/review-request.php:311
-#: includes/review-request.php:340
+#: includes/review-request.php:294
+#: includes/review-request.php:312
+#: includes/review-request.php:341
 msgid "Don't ask again"
 msgstr ""
 
-#: includes/review-request.php:297
+#: includes/review-request.php:298
 msgid "Thanks for letting us know."
 msgstr ""
 
-#: includes/review-request.php:298
+#: includes/review-request.php:299
 msgid "We're here to help - please reach out and we'll do our best to improve your experience."
 msgstr ""
 
-#: includes/review-request.php:307
+#: includes/review-request.php:308
 msgid "Contact support"
 msgstr ""
 
-#: includes/review-request.php:309
+#: includes/review-request.php:310
 msgid "Maybe later"
 msgstr ""
 
 #. translators: %s = product name
-#: includes/review-request.php:319
+#: includes/review-request.php:320
 #, php-format
 msgid "How would you rate %s?"
 msgstr ""
 
-#: includes/review-request.php:323
+#: includes/review-request.php:324
 msgid "Your feedback helps us improve - and helps other store owners find the right tools."
 msgstr ""
 
-#: includes/review-request.php:324
+#: includes/review-request.php:325
 msgid "Rating from 1 to 5 stars"
-msgstr ""
-
-#. translators: %d: star rating 1–5
-#: includes/review-request.php:329
-#, php-format
-msgid "%d out of 5"
 msgstr ""
 
 #. translators: %d: star rating 1–5
 #: includes/review-request.php:330
 #, php-format
+msgid "%d out of 5"
+msgstr ""
+
+#. translators: %d: star rating 1–5
+#: includes/review-request.php:331
+#, php-format
 msgid "Rate %d out of 5 stars"
 msgstr ""
 
-#: includes/review-request.php:336
+#: includes/review-request.php:337
 msgid "Remind me in 1 week"
 msgstr ""
 
-#: includes/review-request.php:338
+#: includes/review-request.php:339
 msgid "Remind me in 1 month"
 msgstr ""
 
-#: includes/review-request.php:345
+#: includes/review-request.php:346
 #: live-carts-for-woocommerce.php:420
 msgid "Dismiss this notice"
 msgstr ""
@@ -1861,19 +1861,19 @@ msgstr ""
 msgid "Abandoned"
 msgstr ""
 
-#: live-carts-for-woocommerce.php:1373
+#: live-carts-for-woocommerce.php:1443
 msgid "Cart could not be created"
 msgstr ""
 
-#: live-carts-for-woocommerce.php:1443
+#: live-carts-for-woocommerce.php:1513
 msgid "Cart seen could not be updated"
 msgstr ""
 
-#: live-carts-for-woocommerce.php:1501
+#: live-carts-for-woocommerce.php:1571
 msgid "Cart could not be updated"
 msgstr ""
 
-#: live-carts-for-woocommerce.php:1717
-#: live-carts-for-woocommerce.php:1758
+#: live-carts-for-woocommerce.php:1787
+#: live-carts-for-woocommerce.php:1828
 msgid "Cart contents could not be created"
 msgstr ""

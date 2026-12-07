@@ -4,7 +4,7 @@ Tags: woocommerce, cart, basket, track, wishlist
 Requires at least: 6.5.0
 Tested up to: 7.1
 Requires PHP: 7.0
-Stable tag: 2.1.2
+Stable tag: 2.1.3
 License: GNU General Public License version 3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -116,6 +116,9 @@ WooCommerce 10.9 or higher, Live Carts 1.3.0 or higher, and at least one of WooC
 This plugin can be installed under Plugins > Add New Plugin, either by searching for the plugin title or by downloading the plugin zip file and uploading it via the Upload Plugin feature.
 
 == Changelog ==
+
+= 2.1.3 2026-12-06 =
+- Fixed: In the cart list, the Actions menu of every row was always open when Live Carts Pro was not active. It now opens only when you click "⋯".
 
 = 2.1.2 2026-12-05 =
 - Added: Cart list — a "Recovery Email" column shows when recovery emails were sent for a cart and how many went out.

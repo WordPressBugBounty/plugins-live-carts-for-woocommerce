@@ -1,7 +1,7 @@
 <?php
 /*
  * Plugin Name:       Live Carts for WooCommerce: Track Active, Abandoned, and Converted Carts & Wishlists in Real Time!
- * Version:           2.1.2
+ * Version:           2.1.3
  * Description:       Track active, abandoned, and converted WooCommerce carts and wishlists (Wishlist, Save for Later) in real time from the WordPress admin
  * Author:            BerryPress
  * Plugin URI:        https://berrypress.com/
@@ -22,7 +22,7 @@ namespace BerryPress\LiveCarts;
 defined( 'ABSPATH' ) || exit;
 
 class LiveCarts {
-	const VERSION = '2.1.2', CART_ABANDON_TIME = 7200, CART_ARCHIVE_DAYS = 30, MAX_CARTS_WITH_REVISIONS = 100, ADMIN_CAPABILITY = 'manage_woocommerce';
+	const VERSION = '2.1.3', CART_ABANDON_TIME = 7200, CART_ARCHIVE_DAYS = 30, MAX_CARTS_WITH_REVISIONS = 100, ADMIN_CAPABILITY = 'manage_woocommerce';
 
 	private $currentCart, $currentCartId;
 	private static $instance, $isCreatingCartFromAjaxRequest = false;

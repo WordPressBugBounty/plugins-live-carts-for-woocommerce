@@ -19,6 +19,10 @@
   flex-wrap: wrap;
 }
 
+.berrypress-hidden {
+  display: none !important;
+}
+
 .berrypress-page .tablenav-pages {
   margin-right: 20px;
   line-height: 20px;
